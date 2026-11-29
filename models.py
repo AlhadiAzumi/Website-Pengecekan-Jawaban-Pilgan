@@ -3,13 +3,23 @@ import json
 from datetime import datetime
 
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.orm import Mapped
 
 from config import DEFAULT_SETTINGS
 
 db = SQLAlchemy()
 
 
-class Template(db.Model):
+class _TypedModel(db.Model):
+    """Basis model agar type-checker mengenali keyword argument SQLAlchemy."""
+
+    __abstract__ = True
+
+    def __init__(self, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+
+
+class Template(_TypedModel):
     __tablename__ = "templates"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -31,17 +41,17 @@ class Template(db.Model):
     marker_positions = db.Column(db.JSON)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
-    bubbles = db.relationship(
+    bubbles: Mapped[list["TemplateBubble"]] = db.relationship(
         "TemplateBubble",
-        backref="template",
+        back_populates="template",
         cascade="all, delete-orphan",
         order_by="TemplateBubble.question_no, TemplateBubble.option_index",
     )
-    keys = db.relationship(
-        "AnswerKey", backref="template", cascade="all, delete-orphan"
+    keys: Mapped[list["AnswerKey"]] = db.relationship(
+        "AnswerKey", back_populates="template", cascade="all, delete-orphan"
     )
-    scans = db.relationship(
-        "ScanResult", backref="template", cascade="all, delete-orphan"
+    scans: Mapped[list["ScanResult"]] = db.relationship(
+        "ScanResult", back_populates="template", cascade="all, delete-orphan"
     )
 
     @property
@@ -58,7 +68,7 @@ class Template(db.Model):
         return None
 
 
-class TemplateBubble(db.Model):
+class TemplateBubble(_TypedModel):
     __tablename__ = "template_bubbles"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -75,8 +85,10 @@ class TemplateBubble(db.Model):
     row_index = db.Column(db.Integer)
     block_index = db.Column(db.Integer)
 
+    template: Mapped["Template"] = db.relationship("Template", back_populates="bubbles")
 
-class AnswerKey(db.Model):
+
+class AnswerKey(_TypedModel):
     __tablename__ = "answer_keys"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -86,9 +98,13 @@ class AnswerKey(db.Model):
     package_name = db.Column(db.String(120), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
-    items = db.relationship(
+    template: Mapped["Template"] = db.relationship("Template", back_populates="keys")
+    scans: Mapped[list["ScanResult"]] = db.relationship(
+        "ScanResult", back_populates="key"
+    )
+    items: Mapped[list["AnswerKeyItem"]] = db.relationship(
         "AnswerKeyItem",
-        backref="key",
+        back_populates="key",
         cascade="all, delete-orphan",
         order_by="AnswerKeyItem.question_no",
     )
@@ -102,7 +118,7 @@ class AnswerKey(db.Model):
         return "".join(item.answer for item in self.items)
 
 
-class AnswerKeyItem(db.Model):
+class AnswerKeyItem(_TypedModel):
     __tablename__ = "answer_key_items"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -114,8 +130,10 @@ class AnswerKeyItem(db.Model):
     question_no = db.Column(db.Integer, nullable=False)
     answer = db.Column(db.String(8), nullable=False)
 
+    key: Mapped["AnswerKey"] = db.relationship("AnswerKey", back_populates="items")
 
-class ScanResult(db.Model):
+
+class ScanResult(_TypedModel):
     __tablename__ = "scan_results"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -149,10 +167,11 @@ class ScanResult(db.Model):
     debug_steps = db.Column(db.JSON)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
 
-    key = db.relationship("AnswerKey", backref="scans")
-    answers = db.relationship(
+    template: Mapped["Template"] = db.relationship("Template", back_populates="scans")
+    key: Mapped["AnswerKey"] = db.relationship("AnswerKey", back_populates="scans")
+    answers: Mapped[list["ScanAnswer"]] = db.relationship(
         "ScanAnswer",
-        backref="result",
+        back_populates="result",
         cascade="all, delete-orphan",
         order_by="ScanAnswer.question_no",
     )
@@ -172,7 +191,7 @@ class ScanResult(db.Model):
         return "danger"
 
 
-class ScanAnswer(db.Model):
+class ScanAnswer(_TypedModel):
     __tablename__ = "scan_answers"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -190,8 +209,10 @@ class ScanAnswer(db.Model):
     all_ratios = db.Column(db.JSON)
     shape_note = db.Column(db.String(255))
 
+    result: Mapped["ScanResult"] = db.relationship("ScanResult", back_populates="answers")
 
-class AppSetting(db.Model):
+
+class AppSetting(_TypedModel):
     __tablename__ = "app_settings"
 
     key = db.Column(db.String(80), primary_key=True)

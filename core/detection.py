@@ -138,12 +138,23 @@ def _letter_glyphs(image_bgr, params):
         block_size,
         adaptive_c,
     )
-    contours, _ = cv2.findContours(
-        binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    contours, hierarchy = cv2.findContours(
+        binary, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE
     )
+    hierarchy = hierarchy[0] if hierarchy is not None else []
     height, width = gray.shape[:2]
     glyphs = []
-    for contour in contours:
+    for index, contour in enumerate(contours):
+        # Pada citra biner (tinta=putih), kedalaman genap adalah kontur tinta
+        # (huruf biasa di kedalaman 0, huruf di dalam sel tabel di kedalaman 2),
+        # sedangkan kedalaman ganjil adalah rongga kertas (lubang huruf/sel).
+        depth = 0
+        parent = int(hierarchy[index][3]) if index < len(hierarchy) else -1
+        while parent != -1:
+            depth += 1
+            parent = int(hierarchy[parent][3]) if parent < len(hierarchy) else -1
+        if depth % 2 == 1:
+            continue
         x, y, w, h = cv2.boundingRect(contour)
         cx, cy = x + w / 2.0, y + h / 2.0
         if not (0.05 * width < cx < 0.98 * width and 0.10 * height < cy < 0.95 * height):
@@ -189,11 +200,12 @@ def _letter_line_rows(image_bgr, n_options, n_blocks, params):
         if len(gaps) == 0:
             continue
         median_gap = float(np.median(gaps))
+        min_block_gap = max(1.5 * median_gap, 0.05 * image_bgr.shape[1])
         splits = []
         for index in np.argsort(gaps)[::-1]:
             if len(splits) >= n_blocks - 1:
                 break
-            if gaps[index] > max(2.2 * median_gap, 55.0):
+            if gaps[index] > min_block_gap:
                 splits.append(int(index))
         if len(splits) != n_blocks - 1:
             continue
@@ -281,11 +293,12 @@ def _fit_variable_letter_blocks(
         if len(gaps) == 0:
             return None
         median_gap = float(np.median(gaps))
+        min_block_gap = max(1.5 * median_gap, 0.05 * image_bgr.shape[1])
         splits = []
         for index in np.argsort(gaps)[::-1]:
             if len(splits) >= blocks - 1:
                 break
-            if gaps[index] > max(2.2 * median_gap, 55.0):
+            if gaps[index] > min_block_gap:
                 splits.append(int(index))
         if len(splits) != blocks - 1:
             return None
@@ -443,6 +456,9 @@ def detect_bubble_candidates(image_bgr, params):
             continue
         aspect = w / float(h)
         if not (0.62 <= aspect <= 1.62):
+            continue
+        # Sel tabel persegi panjang mengisi ~90-100% bounding box; bulatan ~78%.
+        if area / float(w * h) > 0.87:
             continue
         perimeter = cv2.arcLength(contour, True)
         if perimeter <= 0:
@@ -1350,6 +1366,10 @@ def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
                 "warnings": [],
                 "rows_info": variable["rows_per_block"],
             }
+
+    if ordered["bubbles"] and _ring_profile_score(debug["grayscale"], ordered["bubbles"]) < 0.25:
+        ordered["bubbles"] = []
+        ordered["strategy"] = None
 
     # Bila kontur gagal membentuk grid, coba kandidat HoughCircles sebagai cadangan.
     if len(ordered["bubbles"]) < expected:

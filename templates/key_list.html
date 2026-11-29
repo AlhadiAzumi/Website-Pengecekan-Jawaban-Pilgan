@@ -46,8 +46,8 @@
           <label class="form-label fw-semibold" for="uploadPackageName">Nama paket kunci <span class="text-muted fw-normal">(opsional)</span></label>
           <input class="form-control" id="uploadPackageName" type="text" name="package_name" placeholder="Kosongkan untuk memakai nama file">
           <div class="form-text mb-3">Jika dikosongkan, nama paket diambil dari nama file Excel.</div>
-          <label class="form-label fw-semibold" for="excelFile">File Excel (.xlsx)</label>
-          <input class="form-control" id="excelFile" type="file" name="excel" accept=".xlsx" required>
+          <label class="form-label fw-semibold" for="excelFile">File kunci (.xlsx atau .csv)</label>
+          <input class="form-control" id="excelFile" type="file" name="excel" accept=".xlsx,.csv" required>
           <div class="form-text mb-3">Kolom wajib: <code>No</code> dan <code>Kunci</code>. Jumlah baris harus sama dengan jumlah soal ({{ template.n_questions }}).</div>
           <button class="btn btn-success" type="submit"><i class="bi bi-upload me-1"></i>Impor Kunci</button>
         </form>

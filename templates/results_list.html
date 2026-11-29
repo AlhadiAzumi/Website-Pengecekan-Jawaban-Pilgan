@@ -102,9 +102,21 @@
 </div>
 
 <div class="card">
-  <div class="card-header d-flex justify-content-between align-items-center">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <span><i class="bi bi-table me-1"></i>Daftar Hasil</span>
-    <span class="badge text-bg-light">{{ results|length }} baris</span>
+    <div class="d-flex align-items-center gap-2">
+      {% if results %}
+      <form method="post" action="{{ url_for('results_delete_bulk') }}" id="bulkDeleteResultsForm" class="d-none align-items-center gap-2" data-confirm="Hapus hasil pemeriksaan yang dipilih?">
+        {% if filters.batch %}<input type="hidden" name="batch" value="{{ filters.batch }}">{% endif %}
+        {% if filters.template_id %}<input type="hidden" name="template_id" value="{{ filters.template_id }}">{% endif %}
+        {% if filters.grade %}<input type="hidden" name="grade" value="{{ filters.grade }}">{% endif %}
+        <div id="bulkDeleteIds"></div>
+        <span class="badge text-bg-secondary" id="selectedResultsCount">0 dipilih</span>
+        <button class="btn btn-sm btn-danger" type="submit"><i class="bi bi-trash me-1"></i>Hapus Terpilih</button>
+      </form>
+      {% endif %}
+      <span class="badge text-bg-light">{{ results|length }} baris</span>
+    </div>
   </div>
   <div class="card-body p-0">
     {% if results %}
@@ -112,16 +124,19 @@
       <table class="table table-hover align-middle mb-0" id="resultsTable" data-sortable>
         <thead>
           <tr>
-            <th class="ps-3" data-sort="0">Nama Siswa</th>
-            <th data-sort="1">NIM / Kelas</th>
-            <th data-sort="2">Templat</th>
-            <th data-sort="3">Paket Kunci Jawaban</th>
-            <th class="text-center" data-sort="4" title="Jumlah soal yang jawabannya sama dengan kunci.">Benar</th>
-            <th class="text-center" data-sort="5" title="Jumlah soal yang jawabannya berbeda dari kunci.">Salah</th>
-            <th class="text-center" data-sort="6" title="Jumlah soal yang tidak dijawab (tidak ada bulatan terisi).">Kosong</th>
-            <th class="text-center" data-sort="7" title="Jumlah soal dengan lebih dari satu opsi terisi. Jawaban ganda dianggap belum dijawab.">Ganda</th>
-            <th class="text-end" data-sort="8">Nilai</th>
-            <th data-sort="9">Waktu</th>
+            <th class="ps-3" style="width: 40px;">
+              <input class="form-check-input" type="checkbox" id="selectAllResults" aria-label="Pilih semua hasil">
+            </th>
+            <th data-sort="1">Nama Siswa</th>
+            <th data-sort="2">NIM / Kelas</th>
+            <th data-sort="3">Templat</th>
+            <th data-sort="4">Paket Kunci Jawaban</th>
+            <th class="text-center" data-sort="5" title="Jumlah soal yang jawabannya sama dengan kunci.">Benar</th>
+            <th class="text-center" data-sort="6" title="Jumlah soal yang jawabannya berbeda dari kunci.">Salah</th>
+            <th class="text-center" data-sort="7" title="Jumlah soal yang tidak dijawab (tidak ada bulatan terisi).">Kosong</th>
+            <th class="text-center" data-sort="8" title="Jumlah soal dengan lebih dari satu opsi terisi. Jawaban ganda dianggap belum dijawab.">Ganda</th>
+            <th class="text-end" data-sort="9">Nilai</th>
+            <th data-sort="10">Waktu</th>
             <th class="text-end pe-3">Aksi</th>
           </tr>
         </thead>
@@ -129,6 +144,9 @@
           {% for row in results %}
           <tr>
             <td class="ps-3">
+              <input class="form-check-input result-checkbox" type="checkbox" value="{{ row.id }}" aria-label="Pilih {{ row.student_name }}">
+            </td>
+            <td>
               <a href="{{ url_for('result_detail', result_id=row.id) }}" class="fw-semibold text-decoration-none">{{ row.student_name }}</a>
               {% if row.quality_warning %}<i class="bi bi-exclamation-triangle text-warning ms-1" title="{{ row.quality_warning }}"></i>{% endif %}
             </td>

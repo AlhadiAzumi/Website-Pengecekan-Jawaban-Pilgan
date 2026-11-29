@@ -552,4 +552,85 @@
       cameraFallbackSelector = null;
     });
   }
+
+  var resultsTable = document.getElementById("resultsTable");
+  var bulkForm = document.getElementById("bulkDeleteResultsForm");
+  if (resultsTable && bulkForm) {
+    var selectAll = document.getElementById("selectAllResults");
+    var bulkIds = document.getElementById("bulkDeleteIds");
+    var selectedCountEl = document.getElementById("selectedResultsCount");
+    var rowCheckboxes = Array.prototype.slice.call(
+      resultsTable.querySelectorAll(".result-checkbox")
+    );
+
+    function visibleCheckboxes() {
+      return rowCheckboxes.filter(function (cb) {
+        var row = cb.closest("tr");
+        return !row || row.style.display !== "none";
+      });
+    }
+
+    function syncBulkSelection() {
+      var selected = rowCheckboxes.filter(function (cb) {
+        return cb.checked;
+      });
+      var visible = visibleCheckboxes();
+      var visibleChecked = visible.filter(function (cb) {
+        return cb.checked;
+      });
+
+      if (selectedCountEl) {
+        selectedCountEl.textContent = selected.length + " dipilih";
+      }
+      if (selected.length > 0) {
+        bulkForm.classList.remove("d-none");
+        bulkForm.classList.add("d-flex");
+        bulkForm.dataset.confirm =
+          "Hapus " + selected.length + " hasil pemeriksaan yang dipilih?";
+      } else {
+        bulkForm.classList.add("d-none");
+        bulkForm.classList.remove("d-flex");
+      }
+
+      if (bulkIds) {
+        bulkIds.innerHTML = "";
+        selected.forEach(function (cb) {
+          var input = document.createElement("input");
+          input.type = "hidden";
+          input.name = "result_ids";
+          input.value = cb.value;
+          bulkIds.appendChild(input);
+        });
+      }
+
+      if (selectAll) {
+        selectAll.checked =
+          visible.length > 0 && visibleChecked.length === visible.length;
+        selectAll.indeterminate =
+          visibleChecked.length > 0 && visibleChecked.length < visible.length;
+      }
+    }
+
+    if (selectAll) {
+      selectAll.addEventListener("change", function () {
+        var checked = selectAll.checked;
+        visibleCheckboxes().forEach(function (cb) {
+          cb.checked = checked;
+        });
+        syncBulkSelection();
+      });
+    }
+
+    rowCheckboxes.forEach(function (cb) {
+      cb.addEventListener("change", syncBulkSelection);
+    });
+
+    document
+      .querySelectorAll('[data-table-filter="#resultsTable"]')
+      .forEach(function (input) {
+        input.addEventListener("input", syncBulkSelection);
+      });
+
+    syncBulkSelection();
+  }
 })();

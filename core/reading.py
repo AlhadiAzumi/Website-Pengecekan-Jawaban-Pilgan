@@ -326,8 +326,9 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
         return "lain"
 
     roi = binary[y0:y1, x0:x1]
+    ref_raw = reference_binary[y0:y1, x0:x1]
     reference = cv2.dilate(
-        reference_binary[y0:y1, x0:x1],
+        ref_raw,
         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)),
         iterations=1,
     )
@@ -342,70 +343,54 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
     core = distance <= 0.45 * radius
     core_area = max(1, int(np.count_nonzero(core)))
     core_ratio = float(np.count_nonzero(extra[core])) / core_area
-    # Templat cetak memuat huruf opsi di tengah bulatan. Pengurangan templat
-    # ikut menghilangkan tengah tanda yang benar-benar dihitamkan, sehingga
-    # ``extra`` tampak seperti cincin. Untuk membedakannya dari lingkaran,
-    # kepenuhan tengah diukur langsung pada citra scan.
-    raw_core = float(np.count_nonzero(roi[core])) / core_area
+    # Ukur kepenuhan bagian dalam terhadap templat tanpa dilasi agar huruf cetak
+    # di tengah tidak membuat lingkaran kosong ikut terbaca sebagai hitam penuh.
+    inner_disk = distance <= 0.65 * radius
+    inner_area = max(1, int(np.count_nonzero(inner_disk)))
+    raw_inner = float(np.count_nonzero(roi[inner_disk])) / inner_area
+    ref_inner = float(np.count_nonzero(ref_raw[inner_disk])) / inner_area
+    net_inner = raw_inner - ref_inner
+
     annulus = (distance >= 0.50 * radius) & (distance <= 1.30 * radius)
+    diag_annulus = (distance >= 0.55 * radius) & (distance <= 1.05 * radius)
+    arm_annulus = (distance >= 0.35 * radius) & (distance <= 1.05 * radius)
     band = annulus & (extra > 0)
-    diagonal_ratio = float(
-        np.count_nonzero(band & np.isin(sectors, (1, 3, 5, 7)))
-    ) / float(max(1, int(np.count_nonzero(band))))
-    # Pengurangan templat bisa mengubah tanda hitam penuh menjadi pola cincin
-    # atau X. Karena itu bentuk X diukur dari tinta asli hasil scan, bukan dari
-    # sisa pengurangan. Tanda X menumpahkan tinta di sektor diagonal dan hampir
-    # kosong di sektor samping. Pengukuran dilakukan juga pada cincin luar agar
-    # huruf opsi cetak di tengah tidak ikut menutup celah sektor tersebut.
     diagonal_sectors = np.isin(sectors, (1, 3, 5, 7))
     cardinal_sectors = np.isin(sectors, (0, 2, 4, 6))
+    diagonal_ratio = float(
+        np.count_nonzero(band & diagonal_sectors)
+    ) / float(max(1, int(np.count_nonzero(band))))
 
-    def ink_counts_in(mask):
-        pixels = mask & (roi > 0)
-        diagonal = int(np.count_nonzero(pixels & diagonal_sectors))
-        cardinal = int(np.count_nonzero(pixels & cardinal_sectors))
-        return diagonal, cardinal
-
-    diagonal_ink, cardinal_ink = ink_counts_in(annulus)
-    outer_diag, outer_card = ink_counts_in(
-        (distance >= 0.80 * radius) & (distance <= 1.30 * radius)
-    )
-    outer2_diag, outer2_card = ink_counts_in(
-        (distance >= 0.90 * radius) & (distance <= 1.30 * radius)
+    diagonal_ink = int(np.count_nonzero(diag_annulus & (roi > 0) & diagonal_sectors))
+    cardinal_ink = int(np.count_nonzero(diag_annulus & (roi > 0) & cardinal_sectors))
+    extra_diag = int(np.count_nonzero(diag_annulus & (extra > 0) & diagonal_sectors))
+    extra_card = int(np.count_nonzero(diag_annulus & (extra > 0) & cardinal_sectors))
+    active_diag = sum(
+        1
+        for sector in (1, 3, 5, 7)
+        if int(np.count_nonzero(arm_annulus & (extra > 0) & (sectors == sector))) >= 1
     )
 
-    # Celah tiga sektor berturut-turut yang nyaris kosong juga ciri khas X.
-    # Bulatan hitam tetap mengisi sektor tersebut meski tinta scan sedikit
-    # timpang, jadi pemeriksaan ini mencegah bulatan hitam salah ditolak.
-    sector_counts = np.array(
-        [
-            int(np.count_nonzero(annulus & (roi > 0) & (sectors == sector)))
-            for sector in range(8)
-        ],
-        dtype=np.float64,
+    # Bulatan hitam penuh memiliki cakram tinta pekat berjari-jari besar di bagian
+    # dalam, sedangkan lingkaran kosong dan silang hanya berupa garis tipis.
+    ink_dt = cv2.distanceTransform(roi, cv2.DIST_L2, 3)
+    max_ink_radius = float(ink_dt[inner_disk].max()) if np.any(inner_disk) else 0.0
+    solid_disk = max_ink_radius >= 0.53 * radius
+
+    roi_card_ratio = cardinal_ink / float(max(1, diagonal_ink))
+    ext_card_ratio = extra_card / float(max(1, extra_diag))
+    x_like = (
+        not solid_disk
+        and raw_inner < 0.81
+        and active_diag >= 3
+        and extra_diag > 0
+        and ext_card_ratio < 0.62
+        and (roi_card_ratio < 0.75 or core_ratio >= 0.15)
     )
-    total_sector_ink = max(float(sector_counts.sum()), 1.0)
-    min_wedge = min(
-        float(sector_counts[i] + sector_counts[(i + 1) % 8] + sector_counts[(i + 2) % 8])
-        / total_sector_ink
-        for i in range(8)
-    )
-    x_like = diagonal_ink > 0 and (
-        cardinal_ink / float(diagonal_ink) < 0.50
-        or (
-            outer_diag > 0
-            and outer2_diag > 0
-            and outer_card / float(outer_diag) < 0.55
-            and outer2_card / float(outer2_diag) < 0.55
-            and min_wedge < 0.15
-        )
-    )
-    # Citra hasil scan membuat tengah bulatan hitam tampak lebih terang daripada
-    # simulasi, jadi ambang kepenuhan tengah sengaja direndahkan. Rasio tinta
-    # total dipakai untuk memisahkan lingkaran tipis dari bulatan yang benar
-    # benar dihitamkan pada hasil pemindaian.
     heavy_ink = ink_ratio is None or ink_ratio >= 0.60
-    filled_center = raw_core >= 0.30 and not x_like and heavy_ink
+    filled_center = (
+        solid_disk or (raw_inner >= 0.72 and net_inner >= 0.28)
+    ) and not x_like and heavy_ink
 
     local_x, local_y = cx - x0, cy - y0
     dist_to_extra = cv2.distanceTransform(
@@ -445,8 +430,14 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
     # karena penghapusan templat sering membuat X tampak seperti bulatan penuh.
     if x_like:
         return "silang"
-    if best == "silang" and diagonal_ratio < 0.55:
-        # Lingkaran yang sedikit miring kadang lebih mirip X pada jarak chamfer.
+    if best == "silang" and (
+        filled_center
+        or (
+            diagonal_ratio < 0.50
+            and scores["lingkar"] <= scores["silang"] + 0.60
+        )
+    ):
+        # Lingkaran atau bulatan yang terpotong templat kadang lebih mirip X pada jarak chamfer.
         fallback = [
             shape for shape in ("lingkar", "hitam") if scores[shape] < float("inf")
         ]
@@ -460,14 +451,18 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
         and scores["setengah"] <= scores["hitam"] + 0.25
     ):
         return "lain"
-    if best == "lingkar" and filled_center:
+    if best == "lingkar" and filled_center and solid_disk:
         # Chamfer melihat sisa tinta setelah templat dibuang, sehingga bulatan
         # hitam yang tengahnya tertutup huruf cetak tampak seperti cincin.
         best = "hitam"
     if best == "hitam" and not filled_center:
-        # Bagian tengah bulatan hitam penuh tinta. Lingkaran hanya mengisi
-        # cincin luar, sedangkan tanda setengah isi hanya menutup separuh.
-        if core_ratio < 0.30:
+        # Bagian tengah bulatan hitam penuh tinta. Jika tidak ada cakram pekat,
+        # pilih antara silang atau lingkaran sesuai jarak chamfer terbaik.
+        if scores["silang"] < scores["lingkar"] - 0.30 and not (
+            diagonal_ratio < 0.50 and scores["lingkar"] <= scores["silang"] + 0.60
+        ):
+            best = "silang"
+        elif core_ratio < 0.30:
             best = "lingkar"
         elif core_ratio < 0.48:
             best = "lain"

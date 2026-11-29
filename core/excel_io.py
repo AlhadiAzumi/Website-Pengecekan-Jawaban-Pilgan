@@ -22,16 +22,20 @@ def _find_column(columns, candidates):
 
 
 def read_key_excel(file_stream, n_questions, option_labels):
-    """Baca file Excel kunci jawaban. Kembalikan (answers, errors)."""
+    """Baca file kunci jawaban Excel (.xlsx) atau CSV. Kembalikan (answers, errors)."""
     errors = []
     labels = [str(label).upper() for label in option_labels]
+    filename = str(getattr(file_stream, "filename", "") or "").lower()
     try:
-        frame = pd.read_excel(file_stream, engine="openpyxl")
+        if filename.endswith(".csv"):
+            frame = pd.read_csv(file_stream)
+        else:
+            frame = pd.read_excel(file_stream, engine="openpyxl")
     except Exception as exc:  # noqa: BLE001 - pesan perlu ramah ke pengguna
-        return {}, [f"File Excel tidak dapat dibaca: {exc}"]
+        return {}, [f"File kunci tidak dapat dibaca: {exc}"]
 
     if frame.empty:
-        return {}, ["File Excel kosong."]
+        return {}, ["File kunci kosong."]
 
     no_column = _find_column(frame.columns, ["no", "nomor", "nomor soal", "soal"])
     key_column = _find_column(frame.columns, ["kunci", "jawaban", "answer", "key"])

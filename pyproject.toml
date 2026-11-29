@@ -1,0 +1,6 @@
+[tool.pyrefly]
+# SQLAlchemy menggunakan metaclass magic untuk __init__ sehingga Pyrefly
+# tidak bisa memeriksa keyword argument secara statis.
+
+[tool.pyrefly.errors]
+unexpected-keyword = "ignore"

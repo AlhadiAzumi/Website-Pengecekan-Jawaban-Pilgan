@@ -4,6 +4,7 @@ import mimetypes
 import os
 import shutil
 from datetime import datetime
+from typing import Any
 
 # Pastikan file font lokal dilayani dengan MIME yang benar (demo offline).
 mimetypes.add_type("font/woff2", ".woff2")
@@ -287,13 +288,20 @@ def create_app():
 
     def _get_visible_template_or_404(template_id):
         template = db.session.get(Template, template_id)
+        if template is None:
+            abort(404)
         if not _template_is_visible(template):
             abort(404)
         return template
 
     def _get_visible_key_or_404(key_id):
         key = db.session.get(AnswerKey, key_id)
-        if key is None or not _template_is_visible(key.template):
+        if key is None:
+            abort(404)
+        template = db.session.get(Template, key.template_id)
+        if template is None:
+            abort(404)
+        if not _template_is_visible(template):
             abort(404)
         return key
 
@@ -327,8 +335,9 @@ def create_app():
 
     @app.route("/favicon.ico")
     def favicon():
+        static_folder = app.static_folder or os.path.join(app.root_path, "static")
         return send_from_directory(
-            app.static_folder, "favicon.ico", mimetype="image/vnd.microsoft.icon"
+            static_folder, "favicon.ico", mimetype="image/vnd.microsoft.icon"
         )
 
     @app.before_request
@@ -475,13 +484,15 @@ def create_app():
 
     @app.context_processor
     def inject_globals():
+        static_folder = app.static_folder or os.path.join(app.root_path, "static")
+
         def asset_version(*paths):
             latest = 0
             for path in paths:
                 try:
                     latest = max(
                         latest,
-                        os.path.getmtime(os.path.join(app.static_folder, path)),
+                        os.path.getmtime(os.path.join(static_folder, path)),
                     )
                 except OSError:
                     continue
@@ -590,14 +601,57 @@ def create_app():
             else:
                 raise ValueError("Pilih gambar lembar jawaban kosong terlebih dahulu.")
 
-            n_blocks = state["n_blocks"] or None
-            detection = detect_template(
-                reference,
-                state["n_questions"],
-                state["n_options"],
-                n_blocks,
-                state["params"],
-            )
+            # Saat aksi "save", gunakan hasil deteksi yang sudah disimpan pada
+            # preview (file JSON) agar bubble yang disimpan konsisten dengan
+            # yang divalidasi pengguna. Hindari re-deteksi yang bisa menghasilkan
+            # jumlah bubul berbeda karena citra referensi dimuat ulang dari JPEG.
+            saved_detection: dict[str, Any] | None = None
+            if action == "save" and tmp_debug_id:
+                _saved_json = os.path.join(
+                    DEBUG_UPLOAD_DIR, f"template_{tmp_debug_id}", "detection.json"
+                )
+                if os.path.exists(_saved_json):
+                    with open(_saved_json, "r", encoding="utf-8") as _fh:
+                        saved_detection = json.load(_fh)
+
+            detection: dict[str, Any]
+            if saved_detection is not None:
+                expected = state["n_questions"] * state["n_options"]
+                bubbles = saved_detection["bubbles"]
+                detection = {
+                    "bubbles": bubbles,
+                    "expected": expected,
+                    "detected": len(bubbles),
+                    "success": len(bubbles) == expected,
+                    "cell_mode": saved_detection.get("cell_mode", "bubble"),
+                    "mark_gain": saved_detection.get("mark_gain", 1.0),
+                    "n_blocks": saved_detection.get("n_blocks"),
+                    "warnings": saved_detection.get("warnings", []),
+                    "strategy": saved_detection.get("strategy", "saved"),
+                }
+            else:
+                n_blocks = state["n_blocks"] or None
+                detection = detect_template(
+                    reference,
+                    state["n_questions"],
+                    state["n_options"],
+                    n_blocks,
+                    state["params"],
+                )
+                # Simpan hasil deteksi untuk konsistensi saat aksi "save" dieksekusi.
+                if tmp_debug_id:
+                    _det_folder = os.path.join(DEBUG_UPLOAD_DIR, f"template_{tmp_debug_id}")
+                    os.makedirs(_det_folder, exist_ok=True)
+                    _det_data = {
+                        "bubbles": detection["bubbles"],
+                        "cell_mode": detection.get("cell_mode", "bubble"),
+                        "mark_gain": detection.get("mark_gain", 1.0),
+                        "n_blocks": detection.get("n_blocks"),
+                        "warnings": detection.get("warnings", []),
+                        "strategy": detection.get("strategy", ""),
+                    }
+                    with open(os.path.join(_det_folder, "detection.json"), "w", encoding="utf-8") as _fh:
+                        json.dump(_det_data, _fh)
 
             folder = os.path.join(DEBUG_UPLOAD_DIR, f"template_{tmp_debug_id or new_id()}")
             stages = build_template_stages(
@@ -619,7 +673,7 @@ def create_app():
                         reference, detection["bubbles"], state["params"]
                     )
                     markers_final = markers or detect_markers(reference)
-                    template = Template(
+                    template = Template(  # type: ignore[call-arg]
                         name=state["name"] or f"Templat {state['n_questions']} soal",
                         original_filename=original_name,
                         source_path=tmp_src,
@@ -657,7 +711,7 @@ def create_app():
                             (item["question_no"], item["option_index"]), 0.0
                         )
                         db.session.add(
-                            TemplateBubble(
+                            TemplateBubble(  # type: ignore[call-arg]
                                 template_id=template.id,
                                 question_no=item["question_no"],
                                 option_index=item["option_index"],
@@ -866,14 +920,14 @@ def create_app():
                 raise ValueError(
                     f"Kunci soal {question_no} bukan opsi yang valid."
                 )
-        key = AnswerKey(
+        key = AnswerKey(  # type: ignore[call-arg]
             template_id=template.id, package_name=package_name
         )
         db.session.add(key)
         db.session.flush()
         for question_no in range(1, template.n_questions + 1):
             db.session.add(
-                AnswerKeyItem(
+                AnswerKeyItem(  # type: ignore[call-arg]
                     key_id=key.id,
                     question_no=question_no,
                     answer=answers[question_no],
@@ -924,19 +978,23 @@ def create_app():
     def key_upload(template_id):
         template = _get_visible_template_or_404(template_id)
         upload = request.files.get("excel")
-        if upload is None or not upload.filename:
+        upload_name = upload.filename if upload is not None else ""
+        if upload is None or not upload_name:
             flash("Pilih file Excel terlebih dahulu.", "danger")
             return redirect(
                 url_for("key_list_for_template", template_id=template.id)
             )
-        if not upload.filename.lower().endswith(".xlsx"):
-            flash("Format file harus .xlsx. Gunakan contoh yang disediakan.", "danger")
+        if not upload_name.lower().endswith((".xlsx", ".csv")):
+            flash(
+                "Format file harus .xlsx atau .csv. Gunakan contoh yang disediakan.",
+                "danger",
+            )
             return redirect(
                 url_for("key_list_for_template", template_id=template.id)
             )
         package_name = request.form.get("package_name", "").strip()
         if not package_name:
-            package_name = os.path.splitext(os.path.basename(upload.filename))[0]
+            package_name = os.path.splitext(os.path.basename(upload_name))[0]
         answers, errors = read_key_excel(
             upload, template.n_questions, template.option_labels
         )
@@ -978,7 +1036,7 @@ def create_app():
     @app.route("/keys/<int:key_id>", methods=["GET", "POST"])
     def key_edit(key_id):
         key = _get_visible_key_or_404(key_id)
-        template = key.template
+        template = _get_visible_template_or_404(key.template_id)
         if request.method == "POST":
             answers = {}
             for question_no in range(1, template.n_questions + 1):
@@ -1014,7 +1072,7 @@ def create_app():
                 db.session.flush()
                 for question_no in range(1, template.n_questions + 1):
                     db.session.add(
-                        AnswerKeyItem(
+                        AnswerKeyItem(  # type: ignore[call-arg]
                             key_id=key.id,
                             question_no=question_no,
                             answer=answers[question_no],
@@ -1143,8 +1201,9 @@ def create_app():
                             invalid_shapes = 0
                             failures = []
                             for index, upload in enumerate(files):
+                                uploaded_name = upload.filename or ""
                                 default_name = os.path.splitext(
-                                    os.path.basename(upload.filename)
+                                    os.path.basename(uploaded_name)
                                 )[0]
                                 student_name = (
                                     names[index].strip()
@@ -1183,7 +1242,7 @@ def create_app():
                                         params,
                                         reference=reference,
                                     )
-                                    result = ScanResult(
+                                    result = ScanResult(  # type: ignore[call-arg]
                                         batch_id=batch_id,
                                         template_id=selected_template.id,
                                         key_id=key.id,
@@ -1244,7 +1303,7 @@ def create_app():
                                     result.debug_steps = saved
                                     for detail in pipeline["details"]:
                                         db.session.add(
-                                            ScanAnswer(
+                                            ScanAnswer(  # type: ignore[call-arg]
                                                 result_id=result.id,
                                                 question_no=detail["question_no"],
                                                 student_answer=detail["student_answer"],
@@ -1258,8 +1317,8 @@ def create_app():
                                         )
                                     db.session.commit()
                                     success += 1
-                                    invalid_shapes += int(
-                                        pipeline.get("invalid_shape_count", 0)
+                                    invalid_shapes += pipeline.get(
+                                        "invalid_shape_count", 0
                                     )
                                 except Exception as exc:  # noqa: BLE001
                                     db.session.rollback()
@@ -1378,9 +1437,6 @@ def create_app():
     def results_list():
         results, filters = _filtered_results()
         templates = _visible_templates_query().order_by(Template.name).all()
-        active_filters = {
-            key: value for key, value in filters.items() if value
-        }
         batch_mark_style = None
         if filters["batch"] and results:
             styles = {row.mark_style for row in results if row.mark_style}
@@ -1392,7 +1448,12 @@ def create_app():
             filters=filters,
             summary=_result_summary(results),
             templates=templates,
-            export_url=url_for("results_export", **active_filters),
+            export_url=url_for(
+                "results_export",
+                batch=filters["batch"] or None,
+                template_id=filters["template_id"],
+                grade=filters["grade"] or None,
+            ),
             mark_styles=MARK_STYLES,
             batch_mark_style=batch_mark_style,
         )
@@ -1402,7 +1463,14 @@ def create_app():
         results, filters = _filtered_results()
         if not results:
             flash("Belum ada hasil untuk diekspor.", "warning")
-            return redirect(url_for("results_list", **request.args))
+            return redirect(
+                url_for(
+                    "results_list",
+                    batch=request.args.get("batch"),
+                    template_id=request.args.get("template_id"),
+                    grade=request.args.get("grade"),
+                )
+            )
         output = export_results_excel(results)
         suffix = ""
         if filters["batch"]:
@@ -1462,6 +1530,54 @@ def create_app():
         if batch_id:
             return redirect(url_for("results_list", batch=batch_id))
         return redirect(url_for("results_list"))
+
+    @app.route("/results/delete-bulk", methods=["POST"])
+    def results_delete_bulk():
+        raw_ids = request.form.getlist("result_ids")
+        valid_ids = []
+        for raw_id in raw_ids:
+            try:
+                parsed = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if parsed > 0:
+                valid_ids.append(parsed)
+
+        redirect_params = {}
+        for key in ("batch", "template_id", "grade"):
+            value = (request.form.get(key) or "").strip()
+            if value:
+                redirect_params[key] = value
+
+        def results_list_redirect():
+            return redirect(
+                url_for(
+                    "results_list",
+                    batch=redirect_params.get("batch"),
+                    template_id=redirect_params.get("template_id"),
+                    grade=redirect_params.get("grade"),
+                )
+            )
+
+        if not valid_ids:
+            flash("Pilih minimal satu hasil pemeriksaan untuk dihapus.", "warning")
+            return results_list_redirect()
+
+        targets = (
+            _results_mode_filter(ScanResult.query)
+            .filter(ScanResult.id.in_(valid_ids))
+            .all()
+        )
+        if not targets:
+            flash("Tidak ada hasil pemeriksaan yang cocok untuk dihapus.", "warning")
+            return results_list_redirect()
+
+        for result in targets:
+            _delete_result_files(result)
+            db.session.delete(result)
+        db.session.commit()
+        flash(f"{len(targets)} hasil pemeriksaan dihapus.", "success")
+        return results_list_redirect()
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings_page():

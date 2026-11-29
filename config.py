@@ -21,7 +21,7 @@ if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
 
 ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "bmp"}
-ALLOWED_EXCEL_EXTENSIONS = {"xlsx", "xls"}
+ALLOWED_EXCEL_EXTENSIONS = {"xlsx", "xls", "csv"}
 
 MAX_CONTENT_LENGTH = 32 * 1024 * 1024
 MAX_BATCH_FILES = 50
