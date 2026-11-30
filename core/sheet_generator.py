@@ -195,7 +195,12 @@ def generate_blank_sheet(
 
 
 def draw_mark(image, x, y, radius, style="arsir"):
-    """Gambar tanda jawaban sintetis untuk pengujian."""
+    """Gambar tanda jawaban sintetis untuk pengujian self-test.
+
+    Empat gaya dibuat memakai primitive OpenCV: dua garis untuk silang,
+    ``circle`` berketebalan untuk lingkaran, ``ellipse`` setengah untuk setengah
+    isi, dan ``circle`` terisi untuk bulatan hitam.
+    """
     x, y, radius = int(round(x)), int(round(y)), int(round(radius))
     color = (25, 25, 25)
     if style == "lingkar":

@@ -1228,6 +1228,11 @@ def create_app():
                                     continue
 
                                 try:
+                                    # Rantai pengolahan citra untuk satu lembar:
+                                    # 1. alignment: samakan foto dengan templat (marker/sudut/ORB).
+                                    # 2. baca: threshold + morfologi + rasio tinta per bulatan.
+                                    # 3. klasifikasi bentuk tanda sesuai mode instruksi.
+                                    # 4. penilaian terhadap kunci + anotasi hasil.
                                     aligned, method, steps, warnings = align_to_template(
                                         image,
                                         reference,

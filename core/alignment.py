@@ -26,6 +26,11 @@ def order_points(pts):
 
 
 def four_point_transform(image, pts, width, height):
+    """Rektifikasi perspektif: empat sudut foto dipetakan ke persegi panjang templat.
+
+    ``getPerspectiveTransform`` menghitung matriks homografi dari 4 pasang
+    titik, lalu ``warpPerspective`` mengubah seluruh citra ke bidang datar.
+    """
     rect = order_points(pts)
     dst = np.array(
         [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]],
@@ -43,6 +48,11 @@ def blur_score(gray):
 
 
 def _resize_long_side(image, long_side):
+    """Kecilkan sisi terpanjang ke ``long_side`` sebelum diproses.
+
+    ``INTER_AREA`` dipakai saat downscale karena hasilnya lebih halus untuk
+    garis-garis tipis seperti tepi kertas dan bulatan jawaban.
+    """
     h, w = image.shape[:2]
     scale = long_side / float(max(h, w))
     if scale >= 1.0:
@@ -54,6 +64,11 @@ def _resize_long_side(image, long_side):
 
 
 def _edge_map(gray):
+    """Peta tepi: Gaussian blur -> Canny -> dilasi.
+
+    Blur menekan noise, Canny menangkap perubahan intensitas tajam, dan dilasi
+    menyambung tepi yang putus karena pencahayaan atau kompresi foto.
+    """
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     edged = cv2.Canny(blur, 60, 180)
     return cv2.dilate(edged, np.ones((3, 3), np.uint8), iterations=1)
@@ -92,7 +107,11 @@ def _is_plausible_paper_shape(quad):
 
 
 def detect_paper_corners(image):
-    """Cari kontur kertas terbesar yang menyerupai segi empat."""
+    """Cari sudut kertas: resize -> grayscale -> Canny -> kontur -> approxPolyDP.
+
+    Kontur diurutkan berdasarkan luas. Hanya kontur besar, cembung, dan berupa
+    segi empat yang diterima, lalu ``approxPolyDP`` menyederhanakannya menjadi 4 titik.
+    """
     resized, scale = _resize_long_side(image, 1000)
     gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY) if resized.ndim == 3 else resized
     edged = _edge_map(gray)
@@ -131,7 +150,12 @@ def _center_of(contour):
 
 
 def detect_markers(image):
-    """Deteksi marker kotak hitam dan kembalikan 4 titik terurut."""
+    """Deteksi 4 marker kotak hitam di sudut lembar.
+
+    Otsu memisahkan tinta hitam dari kertas, ``findContours`` mencari kotak,
+    lalu filter luas, rasio sisi, ``extent``, dan ``approxPolyDP`` membuang
+    komponen yang bukan marker. Pusat kontur dihitung memakai image moments.
+    """
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     _, binary = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
@@ -188,6 +212,7 @@ def detect_markers(image):
 
 
 def _valid_homography(matrix, src_shape, dst_w, dst_h):
+    """Tolak matriks yang merusak citra (NaN, singular, atau area ekstrem)."""
     if matrix is None or not np.all(np.isfinite(matrix)):
         return False
     if abs(float(np.linalg.det(matrix))) < 1e-6:
@@ -234,6 +259,12 @@ def _marker_warp(image, template_markers, template_shape):
 
 
 def _orb_warp(image, template_ref):
+    """Penyelarasan cadangan memakai ORB + BFMatcher + RANSAC.
+
+    ORB mencari fitur lokal, rasio Lowe menyaring kecocokan terbaik, lalu
+    ``findHomography`` dengan RANSAC menghitung matriks transformasi yang
+    kebal terhadap kecocokan salah (outlier).
+    """
     gray_ref = cv2.cvtColor(template_ref, cv2.COLOR_BGR2GRAY)
     gray_img = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     orb = cv2.ORB_create(nfeatures=2500)
@@ -280,7 +311,12 @@ def _orb_warp(image, template_ref):
 
 
 def align_to_template(image, template_ref, template_markers=None, mode="auto"):
-    """Selaraskan gambar siswa ke ukuran dan orientasi templat."""
+    """Selaraskan lembar siswa ke ukuran dan orientasi templat.
+
+    Urutan mode ``auto``: marker sudut -> sudut kertas -> ORB -> resize.
+    Mode pertama yang berhasil langsung dipakai; ``steps`` berisi gambar
+    debug untuk setiap tahapan yang coba.
+    """
     target_h, target_w = template_ref.shape[:2]
     steps = {}
     warnings = []

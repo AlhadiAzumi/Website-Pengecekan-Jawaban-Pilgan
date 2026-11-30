@@ -216,6 +216,7 @@ def detect_cancellations(
 
 
 def _bubble_ratio(binary, x, y, radius, inner_scale=1.0):
+    """Rasio tinta di dalam mask lingkaran memakai ``cv2.circle`` + ``countNonZero``."""
     radius = max(2.0, float(radius) * inner_scale)
     half = int(np.ceil(radius)) + 1
     height, width = binary.shape[:2]
@@ -236,7 +237,12 @@ def _bubble_ratio(binary, x, y, radius, inner_scale=1.0):
 
 
 def measure_bubbles(binary, bubbles, inner_scale=1.0):
-    """Ukur rasio piksel putih di dalam mask setiap bulatan."""
+    """Ukur rasio tinta tiap sel, lalu kurangi tinta cetak bawaan templat.
+
+    ``raw_ratio`` adalah ketebalan tinta hasil scan; ``ratio`` sudah dikoreksi
+    memakai ``blank_ratio`` dari lembar kosong supaya garis/huruf cetak tidak
+    terhitung sebagai jawaban.
+    """
     measurements = []
     for bubble in bubbles:
         raw, white = _bubble_ratio(
@@ -315,6 +321,11 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
     templat kosong. Tinta sisanya dibandingkan dengan pola X, lingkaran, dan
     bulatan hitam memakai jarak chamfer dua arah, sehingga ketebalan pensil dan
     sedikit pergeseran hasil penyelarasan tidak terlalu berpengaruh.
+
+    Sebagai penguat, citra dibagi menjadi 8 sektor pada cincin tengah. X mengisi
+    empat sektor diagonal, sedangkan bulatan mengisi semua arah. Kepenuhan
+    tengah diukur dengan ``distanceTransform`` untuk membedakan bulatan hitam
+    dari lingkaran kosong.
     """
     radius = max(4.0, float(radius))
     cx, cy = float(x), float(y)
@@ -472,7 +483,11 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
 def classify_mark_shapes(
     binary, reference_binary, measurements, mark_style="semua", fill_ratio=0.0
 ):
-    """Isi ``mark_shape`` dan ``shape_ok`` pada tiap hasil pengukuran."""
+    """Isi ``mark_shape`` dan ``shape_ok`` pada tiap hasil pengukuran.
+
+    Mode ``semua`` sengaja dilewati supaya semua bentuk tanda tetap diterima.
+    Dalam mode strict, hanya bentuk yang sesuai instruksi yang ditandai lolos.
+    """
     accepted = SHAPE_ACCEPT.get(str(mark_style or "semua"))
     if not accepted or reference_binary is None:
         for item in measurements:
@@ -954,6 +969,7 @@ def annotate_sheet(aligned, measurements, details, correct, wrong, empty, double
 
 
 def quality_warning(gray, threshold=45.0):
+    """Peringatan ketajaman foto berdasarkan varians Laplacian."""
     score = blur_score(gray)
     if score < float(threshold):
         return f"Foto terlihat buram (skor ketajaman {score:.0f}). Hasil baca mungkin kurang akurat."
@@ -966,17 +982,25 @@ def process_aligned_sheet(
     """Pipeline baca lengkap pada citra yang sudah diselaraskan.
 
     ``reference`` adalah citra templat kosong. Jika diberikan, tinta tambahan
-    dibandingkan dengan templat untuk mendeteksi coretan pembatalan ``=``.
+    dibandingkan dengan templat untuk mendeteksi coretan pembatalan ``=`` dan
+    mengenali bentuk tanda pada mode strict.
+
+    Urutan: thresholding -> morfologi -> pengukuran tinta per sel -> koreksi
+    baseline -> klasifikasi bentuk -> keputusan jawaban -> penilaian -> anotasi.
     """
+    # [1] Thresholding: ubah ke grayscale lalu Otsu/adaptive di _prepared_binary.
     gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
+    # [2] Morfologi: OPEN membuang noise, CLOSE menutup celah arsiran.
     binary, morph, method_label = _prepared_binary(aligned, params)
+    # [3] Pengukuran tinta per sel memakai mask lingkaran (cv2.circle).
     measurements = measure_bubbles(morph, bubbles)
-    # Pada lembar huruf, tanda lingkaran lebih tipis daripada bulatan yang
-    # dihitamkan sehingga rasio tinta dikalikan faktor koreksi templat.
+    # [4] Koreksi baseline: blank_ratio templat sudah dikurangi measure_bubbles;
+    #     gain menyesuaikan tanda tipis pada lembar berbasis huruf.
     gain = float(params.get("mark_gain", 1.0) or 1.0)
     if gain != 1.0:
         for item in measurements:
             item["ratio"] = float(min(1.0, max(0.0, item["ratio"] * gain)))
+    # Tinta tambahan dibandingkan ke templat kosong untuk deteksi coretan '='.
     reference_binary = None
     if reference is not None:
         if reference.shape[:2] != aligned.shape[:2]:
@@ -992,17 +1016,21 @@ def process_aligned_sheet(
         )
     mark_style = str(params.get("mark_style", "semua") or "semua")
     fill_ratio = float(params.get("fill_ratio", 0.40))
+    # [5] Klasifikasi bentuk tanda hanya dijalankan pada mode instruksi strict.
     if mark_style in SHAPE_ACCEPT:
         classify_mark_shapes(
             binary, reference_binary, measurements, mark_style, fill_ratio
         )
+    # [6] Keputusan tiap soal: terisi, kosong, ganda, atau bentuk tidak sesuai.
     decisions = decide_answers(measurements, fill_ratio, mark_style)
     invalid_shape_count = sum(
         1 for decision in decisions.values() if decision.get("shape_note")
     )
+    # [7] Penilaian akhir: bandingkan jawaban siswa dengan kunci jawaban.
     scored = score_decisions(
         decisions, key_map, n_questions, params.get("mark_style", "semua")
     )
+    # [8] Anotasi citra + peringatan ketajaman foto (varians Laplacian).
     annotated = annotate_sheet(
         aligned,
         measurements,
@@ -1032,7 +1060,11 @@ def process_aligned_sheet(
 
 
 def measure_blank_baseline(reference, bubbles, params):
-    """Hitung rasio tinta bawaan (garis/ huruf) pada lembar kosong."""
+    """Hitung rasio tinta bawaan (garis dan huruf) pada lembar kosong.
+
+    Nilai ini dipakai ``measure_bubbles`` sebagai ``blank_ratio`` agar tinta
+    cetak templat tidak salah dianggap sebagai jawaban siswa.
+    """
     gray = cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY)
     binary, _ = binarize(
         gray,

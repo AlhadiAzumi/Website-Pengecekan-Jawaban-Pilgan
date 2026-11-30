@@ -73,6 +73,12 @@ def _filter_dominant_size(candidates, tolerance=0.35):
 
 
 def _hough_candidates(gray, params, permissive=False, param2=None):
+    """Cadangan deteksi bulatan memakai HoughCircles.
+
+    Radius minimum/maksimum diperkirakan dari luas bulatan pada parameter,
+    lalu transformasi Hough mencari pusat yang memiliki banyak tepi lingkaran.
+    Mode ``permissive`` menurunkan ambang untuk foto ponsel yang cincinnya putus.
+    """
     estimated_min = max(4, int(round(math.sqrt(float(params.get("min_area", 120)) / math.pi) * 0.6)))
     estimated_max = max(estimated_min + 2, int(round(math.sqrt(float(params.get("max_area", 4000)) / math.pi) * 1.1)))
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
@@ -409,7 +415,13 @@ def _fit_variable_letter_blocks(
 
 
 def detect_bubble_candidates(image_bgr, params):
-    """Kembalikan kandidat bulatan serta citra debug tiap tahap."""
+    """Deteksi bulatan jawaban dari citra templat kosong.
+
+    Tahapannya: grayscale -> Gaussian blur -> threshold (Otsu/manual) ->
+    morfologi close -> ``findContours``. Kontur disaring berdasarkan luas, rasio
+    bounding box, circularity, dan keberadaan lubang (cincin), lalu pusatnya
+    dihitung dengan image moments. HoughCircles dipakai sebagai cadangan.
+    """
     if image_bgr is None:
         raise ValueError("Citra templat tidak dapat dibaca.")
 
@@ -1341,7 +1353,14 @@ def render_preview(
 
 
 def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
-    """Pipeline lengkap deteksi templat dan pengurutan grid."""
+    """Pipeline lengkap deteksi templat dan pengurutan grid.
+
+    Kandidat bulatan dikumpulkan, lalu diurutkan menjadi grid A-E per soal.
+    Jika grid reguler tidak lengkap, sistem mencoba blok tinggi berbeda,
+    HoughCircles, lalu Hough longgar dan melengkapi sel yang hilang dari
+    pola jarak baris/kolom. ``cell_mode`` menandai apakah jawaban berupa
+    bulatan cetak atau hanya huruf opsi.
+    """
     expected = n_questions * n_options
     candidates, debug = detect_bubble_candidates(image_bgr, params)
     ordered = order_bubbles(candidates, n_questions, n_options, n_blocks)
