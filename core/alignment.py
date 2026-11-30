@@ -1,5 +1,8 @@
 """Penyelarasan lembar jawaban terhadap citra templat.
 
+Tag komentar: #penyelarasan, #perspektif, #deteksi-marker, #deteksi-kertas,
+#fitur-orb, dan #kualitas-citra.
+
 Urutan metode pada mode otomatis:
 1. Empat marker sudut  -> homography (paling akurat untuk lembar generator).
 2. Empat sudut kertas  -> perspective transform.
@@ -25,6 +28,7 @@ def order_points(pts):
     return rect
 
 
+#perspektif — Empat sudut foto dipetakan menjadi persegi panjang templat.
 def four_point_transform(image, pts, width, height):
     """Rektifikasi perspektif: empat sudut foto dipetakan ke persegi panjang templat.
 
@@ -42,11 +46,13 @@ def four_point_transform(image, pts, width, height):
     )
 
 
+#kualitas-citra — Variance of Laplacian: nilai kecil menandakan gambar buram.
 def blur_score(gray):
     """Variance of Laplacian: nilai kecil menandakan gambar buram."""
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
+#penyelarasan — Kecilkan sisi terpanjang dulu agar pemrosesan lebih ringan.
 def _resize_long_side(image, long_side):
     """Kecilkan sisi terpanjang ke ``long_side`` sebelum diproses.
 
@@ -63,6 +69,8 @@ def _resize_long_side(image, long_side):
     )
 
 
+#deteksi-kertas — Peta tepi: Gaussian blur menekan noise, Canny menangkap tepi,
+#                 lalu dilasi menyambung bagian yang putus.
 def _edge_map(gray):
     """Peta tepi: Gaussian blur -> Canny -> dilasi.
 
@@ -82,10 +90,9 @@ def preprocess_debug(image):
     return gray, blur, _edge_map(gray)
 
 
-# Rasio sisi pendek/panjang lembar A4 sekitar 0.71 (potret) atau 1.41
-# (lanskap). Foto yang miring masih wajar dalam rentang ini, tetapi kotak
-# sempit di dalam lembar (mis. kolom tabel) harus ditolak agar tidak dipotong
-# sebagai "kertas".
+#deteksi-kertas — Rasio sisi A4 sekitar 0,71 (potret) atau 1,41 (lanskap).
+#                 Foto miring masih wajar, tetapi kotak sempit di dalam lembar
+#                 ditolak agar tidak salah dianggap kertas.
 PAPER_ASPECT_RANGE = (0.40, 2.50)
 
 
@@ -106,6 +113,8 @@ def _is_plausible_paper_shape(quad):
     return low <= aspect <= high
 
 
+#deteksi-kertas — Cari kontur kertas terbesar, lalu approxPolyDP menyederhanakannya
+#                 menjadi 4 sudut untuk rektifikasi.
 def detect_paper_corners(image):
     """Cari sudut kertas: resize -> grayscale -> Canny -> kontur -> approxPolyDP.
 
@@ -149,6 +158,8 @@ def _center_of(contour):
     return float(moments["m10"] / moments["m00"]), float(moments["m01"] / moments["m00"])
 
 
+#deteksi-marker — Otsu + findContours mencari 4 kotak hitam; filter luas, rasio,
+#                 dan extent membuang komponen yang bukan marker.
 def detect_markers(image):
     """Deteksi 4 marker kotak hitam di sudut lembar.
 
@@ -197,7 +208,7 @@ def detect_markers(image):
 
     h, w = gray.shape[:2]
     for item in candidates:
-        # jarak relatif ke sudut terdekat, dipakai untuk memilih 4 marker terluar
+        #deteksi-marker — Jarak ke sudut terdekat dipakai untuk memilih 4 marker terluar.
         item["corner_score"] = min(
             (item["x"] ** 2 + item["y"] ** 2) ** 0.5,
             ((w - item["x"]) ** 2 + item["y"] ** 2) ** 0.5,
@@ -258,6 +269,8 @@ def _marker_warp(image, template_markers, template_shape):
     return _warp(image, matrix, w, h), debug
 
 
+#fitur-orb — Cadangan saat marker/sudut gagal: ORB mencari fitur, rasio Lowe
+#            menyaring kecocokan, lalu RANSAC menghitung homografi.
 def _orb_warp(image, template_ref):
     """Penyelarasan cadangan memakai ORB + BFMatcher + RANSAC.
 
@@ -310,6 +323,8 @@ def _orb_warp(image, template_ref):
     return _warp(image, inverse, w, h), debug
 
 
+#penyelarasan — Coba marker -> sudut kertas -> ORB -> resize; metode pertama
+#               yang berhasil langsung dipakai.
 def align_to_template(image, template_ref, template_markers=None, mode="auto"):
     """Selaraskan lembar siswa ke ukuran dan orientasi templat.
 
@@ -361,6 +376,7 @@ def align_to_template(image, template_ref, template_markers=None, mode="auto"):
     )
 
 
+#penyelarasan — Rektifikasi templat kosong lalu simpan posisi marker acuannya.
 def prepare_reference(image):
     """Rektifikasi citra templat kosong dan deteksi marker acuannya."""
     resized, scale = _resize_long_side(image, 1800)

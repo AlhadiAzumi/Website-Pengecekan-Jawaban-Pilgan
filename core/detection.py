@@ -1,5 +1,8 @@
 """Deteksi bulatan jawaban pada citra templat kosong.
 
+Tag komentar: #thresholding, #morfologi, #kontur, #hough, #penyaringan,
+#grid-deteksi, dan #huruf.
+
 Tahapan:
 - grayscale dan Gaussian blur
 - thresholding (Otsu atau nilai manual)
@@ -44,6 +47,7 @@ def _deduplicate(candidates):
     return kept
 
 
+#penyaringan — Buang kandidat yang ukurannya jauh dari ukuran dominan bulatan.
 def _filter_dominant_size(candidates, tolerance=0.35):
     """Buang kandidat yang ukurannya jauh dari kelompok ukuran dominan.
 
@@ -72,6 +76,7 @@ def _filter_dominant_size(candidates, tolerance=0.35):
     return kept
 
 
+#hough — Cadangan deteksi bulatan memakai HoughCircles bila kontur kurang lengkap.
 def _hough_candidates(gray, params, permissive=False, param2=None):
     """Cadangan deteksi bulatan memakai HoughCircles.
 
@@ -83,9 +88,8 @@ def _hough_candidates(gray, params, permissive=False, param2=None):
     estimated_max = max(estimated_min + 2, int(round(math.sqrt(float(params.get("max_area", 4000)) / math.pi) * 1.1)))
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     if permissive:
-        # Foto ponsel sering membuat cincin bulatan putus-putus. Ambang Hough
-        # yang longgar diperlukan agar kandidat tetap terkumpul; grid reguler
-        # di bawah yang akan membuang kandidat liar.
+        #hough — Foto ponsel sering membuat cincin putus-putus, jadi ambang
+        #        diturunkan; grid reguler di bawah yang membuang kandidat liar.
         min_distance = max(7, int(round(estimated_min * 1.4)))
         param1 = 80
         param2 = int(param2 or 11)
@@ -151,9 +155,8 @@ def _letter_glyphs(image_bgr, params):
     height, width = gray.shape[:2]
     glyphs = []
     for index, contour in enumerate(contours):
-        # Pada citra biner (tinta=putih), kedalaman genap adalah kontur tinta
-        # (huruf biasa di kedalaman 0, huruf di dalam sel tabel di kedalaman 2),
-        # sedangkan kedalaman ganjil adalah rongga kertas (lubang huruf/sel).
+        #huruf — Pada citra biner (tinta=putih), kedalaman genap adalah kontur
+        #        tinta; kedalaman ganjil adalah rongga kertas (lubang huruf/sel).
         depth = 0
         parent = int(hierarchy[index][3]) if index < len(hierarchy) else -1
         while parent != -1:
@@ -180,6 +183,8 @@ def _letter_glyphs(image_bgr, params):
     return glyphs
 
 
+#huruf — Lembar tanpa bulatan dibaca dari baris huruf A-E yang dikelompokkan
+#         memakai jarak vertikal, lalu dipisah per blok.
 def _letter_line_rows(image_bgr, n_options, n_blocks, params):
     """Deteksi baris huruf opsi pada lembar yang tidak punya bulatan cetak.
 
@@ -414,6 +419,7 @@ def _fit_variable_letter_blocks(
     return best[1], best[2], best[3]
 
 
+#kontur — Deteksi utama: grayscale -> threshold -> CLOSE -> kontur berlubang.
 def detect_bubble_candidates(image_bgr, params):
     """Deteksi bulatan jawaban dari citra templat kosong.
 
@@ -444,7 +450,7 @@ def detect_bubble_candidates(image_bgr, params):
         )
         threshold_value = float(threshold_value)
 
-    # Tutup celah kecil pada garis lingkaran agar kontur lebih utuh.
+    #morfologi — Tutup celah kecil pada garis lingkaran agar kontur lebih utuh.
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel, iterations=1)
 
@@ -469,7 +475,7 @@ def detect_bubble_candidates(image_bgr, params):
         aspect = w / float(h)
         if not (0.62 <= aspect <= 1.62):
             continue
-        # Sel tabel persegi panjang mengisi ~90-100% bounding box; bulatan ~78%.
+        #penyaringan — Sel tabel mengisi ~90-100% bounding box; bulatan hanya ~78%.
         if area / float(w * h) > 0.87:
             continue
         perimeter = cv2.arcLength(contour, True)
@@ -484,7 +490,7 @@ def detect_bubble_candidates(image_bgr, params):
             and hierarchy[index][2] != -1
         )
         if not has_hole:
-            # Bulatan jawaban pada lembar kosong selalu berupa cincin (punya lubang).
+            #penyaringan — Bulatan jawaban pada lembar kosong berupa cincin (punya lubang).
             continue
         moments = cv2.moments(contour)
         if abs(moments["m00"]) < 1e-6:
@@ -506,13 +512,13 @@ def detect_bubble_candidates(image_bgr, params):
 
     candidates = _deduplicate(candidates)
 
-    # Fallback bila filter kontur terlalu ketat atau kualitas gambar rendah.
+    #hough — Fallback bila filter kontur terlalu ketat atau kualitas gambar rendah.
     if len(candidates) < 10:
         hough = _deduplicate(_hough_candidates(gray, params))
         if len(hough) > len(candidates):
             candidates = hough
 
-    # Seragamkan ukuran: abaikan logo/huruf kop surat yang ikut terdeteksi.
+    #penyaringan — Seragamkan ukuran: abaikan logo/huruf kop surat yang ikut terdeteksi.
     candidates = _filter_dominant_size(candidates)
 
     preview = image_bgr.copy()
@@ -576,6 +582,7 @@ def _row_xs(row):
     return sorted(float(item["x"]) for item in row)
 
 
+#grid-deteksi — Pastikan baris membentuk grid rapi dan berjarak seragam.
 def _grid_consistent(window, x_tolerance):
     """Pastikan sekumpulan baris membentuk grid yang rapi dan berjarak seragam."""
     if not window:
@@ -612,6 +619,7 @@ def _grid_score(window):
     return float(np.std(gaps) / mean_gap)
 
 
+#grid-deteksi — Pilih subset baris yang membentuk grid jawaban, abaikan kop surat.
 def _select_row_grid(rows, n_questions, n_options, blocks, radius_tolerance):
     """Pilih subset baris yang membentuk grid jawaban, abaikan baris kop surat."""
     if blocks <= 0 or n_questions % blocks != 0:
@@ -960,7 +968,7 @@ def fit_bubble_grid(candidates, n_questions, n_options, n_blocks=None):
         if segments is None:
             continue
 
-        # Tiap blok wajib punya hampir semua kolom opsi yang terdukung.
+        #grid-deteksi — Tiap blok wajib punya hampir semua kolom opsi yang terdukung.
         required_columns = n_options if n_options <= 4 else n_options - 1
         lattices = []
         matched_columns = 0
@@ -995,8 +1003,8 @@ def fit_bubble_grid(candidates, n_questions, n_options, n_blocks=None):
         )
         if bubbles is None or len(bubbles) != expected:
             continue
-        # Cincin bulatan harus cukup besar dibanding jarak baris. Huruf/hiasan
-        # kecil tidak akan lolos ambang ini.
+        #penyaringan — Cincin bulatan harus cukup besar dibanding jarak baris.
+        #              Huruf/hiasan kecil tidak akan lolos ambang ini.
         if matched_cells < int(expected * 0.55):
             continue
         if matched_radii and float(np.median(matched_radii)) < row_step * 0.12:
@@ -1051,10 +1059,10 @@ def _fit_variable_blocks(candidates, n_options, n_blocks=None, expected_question
                 valid = False
                 break
             if n_columns == n_options:
-                # Tidak ada kolom nomor soal tambahan.
+                #grid-deteksi — Tidak ada kolom nomor soal tambahan.
                 positions = centers[start : end + 1]
             elif n_columns == n_options + 1:
-                # Umumnya kolom paling kiri berisi nomor soal, bukan opsi.
+                #grid-deteksi — Kolom paling kiri umumnya nomor soal, bukan opsi.
                 positions = centers[start + 1 : end + 1]
             else:
                 fit = _fit_column_lattice(
@@ -1367,9 +1375,9 @@ def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
     cell_mode = "bubble"
     mark_gain = 1.0
 
-    # Blok tidak harus sama tinggi (mis. 20 + 20 + 10 soal). Coba susun
-    # per blok sebelum fallback Hough, lalu pakai bila grid lama tidak utuh
-    # atau ternyata tinggi bloknya berbeda.
+    #grid-deteksi — Blok boleh tidak sama tinggi (mis. 20 + 20 + 10). Susun per
+    #               blok dulu, lalu pakai bila grid lama tidak utuh atau tinggi
+    #               bloknya berbeda.
     variable = _fit_variable_blocks(
         candidates, n_options, n_blocks, expected_questions=n_questions
     )
@@ -1390,7 +1398,7 @@ def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
         ordered["bubbles"] = []
         ordered["strategy"] = None
 
-    # Bila kontur gagal membentuk grid, coba kandidat HoughCircles sebagai cadangan.
+    #hough — Bila kontur gagal membentuk grid, coba kandidat HoughCircles.
     if len(ordered["bubbles"]) < expected:
         hough = _filter_dominant_size(
             _deduplicate(_hough_candidates(debug["grayscale"], params))
@@ -1400,9 +1408,9 @@ def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
             candidates = hough
             ordered = alternative
 
-    # Foto ponsel sering membuat sebagian cincin bulatan tidak terdeteksi.
-    # Kumpulkan kandidat Hough longgar lalu paskan grid reguler; sel yang
-    # hilang diisi dari jarak baris/kolom yang sudah terdeteksi.
+    #hough — Foto ponsel sering membuat sebagian cincin tidak terdeteksi.
+    #        Kumpulkan kandidat longgar lalu paskan grid reguler; sel hilang
+    #        diisi dari jarak baris/kolom yang sudah terdeteksi.
     if len(ordered["bubbles"]) < expected:
         best_grid = None
         best_variable = None
@@ -1440,8 +1448,8 @@ def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
             )
             if not grid_bubbles:
                 continue
-            # Lembar yang hanya mencetak huruf juga membentuk grid. Pastikan
-            # tinta tiap sel benar-benar membentuk cincin, bukan glyph huruf.
+            #penyaringan — Lembar huruf juga membentuk grid. Pastikan tinta tiap
+            #              sel benar-benar cincin, bukan glyph huruf.
             if _ring_profile_score(debug["grayscale"], grid_bubbles) < 0.25:
                 continue
             if best_grid is None or grid_matched > best_grid[0]:
@@ -1474,16 +1482,15 @@ def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
             }
             candidates = pool
 
-    # Lembar tanpa bulatan cetak (mis. lembar UIN yang hanya mencetak huruf
-    # A-E): pakai huruf sebagai sel jawaban. Nilai rasio tinta diperbesar
-    # karena lingkaran pensil tidak pernah sepadat bulatan yang dihitamkan.
+    #huruf — Lembar tanpa bulatan (mis. hanya huruf A-E) memakai huruf sebagai
+    #        sel jawaban. Rasio tinta diperbesar karena lingkaran pensil tidak
+    #        pernah sepadat bulatan yang dihitamkan.
     if len(ordered["bubbles"]) < expected:
         blocks_to_try = (
             [int(n_blocks)] if n_blocks else _divisors(n_questions)
         )
-        # Lembar huruf juga bisa punya blok tidak rata (mis. 20+20+10).
-        # Coba susunan per blok lebih dulu; bila tinggi bloknya ternyata sama,
-        # pakai jalur biasa supaya perilaku lembar huruf lama tidak berubah.
+        #huruf — Blok lembar huruf juga bisa tidak rata (20+20+10). Coba susunan
+        #        per blok dulu; bila sama, pakai jalur lama agar perilaku tidak berubah.
         letter_rows = None
         variable_letters = _fit_variable_letter_blocks(
             image_bgr,
@@ -1517,8 +1524,8 @@ def detect_template(image_bgr, n_questions, n_options, n_blocks, params):
     if not success:
         suggestion = _suggest_layout(candidates, n_options)
         if suggestion is None:
-            # Lembar huruf tidak punya kandidat bulatan, jadi tebak susunan
-            # langsung dari glyph hurufnya.
+            #huruf — Lembar huruf tidak punya kandidat bulatan, jadi tebak susunan
+            #        langsung dari glyph hurufnya.
             variable_letters = _fit_variable_letter_blocks(
                 image_bgr, n_options, None, expected_questions=None, params=params
             )

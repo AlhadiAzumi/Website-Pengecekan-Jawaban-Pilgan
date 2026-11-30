@@ -6,7 +6,7 @@ import shutil
 from datetime import datetime
 from typing import Any
 
-# Pastikan file font lokal dilayani dengan MIME yang benar (demo offline).
+#setup — File font lokal dilayani dengan MIME yang benar untuk demo offline.
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("font/woff", ".woff")
 
@@ -601,10 +601,9 @@ def create_app():
             else:
                 raise ValueError("Pilih gambar lembar jawaban kosong terlebih dahulu.")
 
-            # Saat aksi "save", gunakan hasil deteksi yang sudah disimpan pada
-            # preview (file JSON) agar bubble yang disimpan konsisten dengan
-            # yang divalidasi pengguna. Hindari re-deteksi yang bisa menghasilkan
-            # jumlah bubul berbeda karena citra referensi dimuat ulang dari JPEG.
+            #template — Saat "save", pakai hasil deteksi dari preview (JSON) agar
+            #           bubble konsisten dengan validasi pengguna. Re-deteksi bisa
+            #           menghasilkan jumlah bubble berbeda setelah JPEG dimuat ulang.
             saved_detection: dict[str, Any] | None = None
             if action == "save" and tmp_debug_id:
                 _saved_json = os.path.join(
@@ -638,7 +637,7 @@ def create_app():
                     n_blocks,
                     state["params"],
                 )
-                # Simpan hasil deteksi untuk konsistensi saat aksi "save" dieksekusi.
+                #template — Simpan hasil deteksi agar aksi "save" memakai bubble yang sama.
                 if tmp_debug_id:
                     _det_folder = os.path.join(DEBUG_UPLOAD_DIR, f"template_{tmp_debug_id}")
                     os.makedirs(_det_folder, exist_ok=True)
@@ -781,7 +780,7 @@ def create_app():
                 "n_blocks": _as_int(request.form.get("n_blocks"), 0, 0, 4),
                 "title": request.form.get("title", "").strip()
                 or "LEMBAR JAWABAN PILIHAN GANDA",
-                # Instruksi mengikuti mode/tenant yang dipilih di awal.
+                #mode-instruksi — Instruksi mengikuti mode/tenant yang dipilih di awal.
                 "mark_style": active,
             }
             style_info = mark_style_info(form["mark_style"])
@@ -1228,11 +1227,11 @@ def create_app():
                                     continue
 
                                 try:
-                                    # Rantai pengolahan citra untuk satu lembar:
-                                    # 1. alignment: samakan foto dengan templat (marker/sudut/ORB).
-                                    # 2. baca: threshold + morfologi + rasio tinta per bulatan.
-                                    # 3. klasifikasi bentuk tanda sesuai mode instruksi.
-                                    # 4. penilaian terhadap kunci + anotasi hasil.
+                                    #pipeline-scan — Rantai pengolahan satu lembar:
+                                    #  #penyelarasan — samakan foto dengan templat (marker/sudut/ORB).
+                                    #  #thresholding + #morfologi + #pengukuran-tinta — baca tinta per bulatan.
+                                    #  #klasifikasi-bentuk — cocokkan bentuk dengan instruksi mode.
+                                    #  #penilaian + #anotasi — bandingkan dengan kunci dan gambar hasil.
                                     aligned, method, steps, warnings = align_to_template(
                                         image,
                                         reference,

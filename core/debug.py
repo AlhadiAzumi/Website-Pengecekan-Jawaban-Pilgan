@@ -20,7 +20,7 @@ STAGE_LABELS = {
     "9_deteksi": "9. Hasil Deteksi",
 }
 
-# Jika beberapa varian tahap 5 muncul, tampilkan dalam urutan metode yang dicoba.
+#debug — Jika beberapa varian tahap 5 muncul, tampilkan sesuai urutan metode yang dicoba.
 STAGE_PRIORITY = {
     "5_kontur": 0,
     "5_marker": 1,

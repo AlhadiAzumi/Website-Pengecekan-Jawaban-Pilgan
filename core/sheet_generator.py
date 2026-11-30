@@ -1,5 +1,7 @@
 """Generator lembar jawaban kosong yang siap dicetak.
 
+Tag komentar: #generator-lembar, #marker, dan #tanda-sintetis.
+
 Lembar dibuat pada ukuran A4 200 DPI dan dilengkapi empat marker kotak hitam
 di sudut. Marker membantu proses penyelarasan (perspective transform) saat
 lembar difoto.
@@ -75,7 +77,7 @@ def generate_blank_sheet(
     image = np.full((PAGE_H, PAGE_W, 3), 255, np.uint8)
     ink = (45, 45, 45)
 
-    # ------------------------------------------------------------------ header
+    #header — Teks judul, identitas, dan garis dibuat memakai primitive OpenCV.
     _text_center(image, title, PAGE_W / 2, 126, 0.95, (20, 20, 20), 2)
     _text_center(image, subtitle, PAGE_W / 2, 170, 0.52, (90, 90, 90), 1)
     cv2.line(image, (100, 200), (PAGE_W - 100, 200), (120, 120, 120), 2)
@@ -91,7 +93,7 @@ def generate_blank_sheet(
     cv2.putText(image, "Paket / Kode", (830, field_y + 62), cv2.FONT_HERSHEY_SIMPLEX, 0.55, ink, 1, cv2.LINE_AA)
     cv2.line(image, (1015, field_y + 66), (1540, field_y + 66), (80, 80, 80), 1)
 
-    # ------------------------------------------------------- area grid jawaban
+    #generator-lembar — Jarak baris dan radius bulatan dihitung agar grid pas di A4.
     grid_top = 400
     grid_bottom = PAGE_H - 110
     available_h = grid_bottom - grid_top
@@ -113,6 +115,7 @@ def generate_blank_sheet(
     x_start = (PAGE_W - total_width) / 2.0
     y_start = grid_top + max(14.0, (available_h - rows_per_block * row_step) / 2.0) + 18
 
+    #marker — Empat kotak hitam di sudut dipakai sebagai acuan penyelarasan foto.
     markers = []
     for name, (mx, my) in {
         "tl": (MARKER_INSET, MARKER_INSET),
@@ -177,7 +180,7 @@ def generate_blank_sheet(
                     }
                 )
 
-    # footer
+    #footer — Instruksi pengisian dicetak di bawah lembar.
     cv2.putText(
         image,
         footer
@@ -194,6 +197,8 @@ def generate_blank_sheet(
     return image, markers, bubbles
 
 
+#tanda-sintetis — Bentuk X, lingkaran, setengah isi, dan hitam penuh dibuat
+#                 memakai cv2.line/circle/ellipse untuk keperluan uji coba.
 def draw_mark(image, x, y, radius, style="arsir"):
     """Gambar tanda jawaban sintetis untuk pengujian self-test.
 

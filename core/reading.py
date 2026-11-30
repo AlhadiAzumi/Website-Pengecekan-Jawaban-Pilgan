@@ -1,4 +1,8 @@
-"""Pembacaan jawaban: thresholding, morfologi, analisis area piksel, penilaian."""
+"""Pembacaan jawaban: thresholding, morfologi, analisis area piksel, penilaian.
+
+Tag komentar: #thresholding, #morfologi, #pengukuran-tinta, #baseline,
+#klasifikasi-bentuk, #keputusan-jawaban, #penilaian, dan #anotasi.
+"""
 import math
 
 import cv2
@@ -14,7 +18,8 @@ def _attr(item, name, default=None):
 
 
 def binarize(gray, method="otsu", block_size=31, c=15):
-    """Thresholding Otsu atau adaptive untuk pencahayaan tidak merata."""
+    #thresholding — Otsu memakai satu ambang global; adaptive memakai ambang lokal
+    #               agar pencahayaan tidak merata tetap terbaca.
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     if method == "adaptive":
         block_size = int(block_size)
@@ -35,7 +40,8 @@ def binarize(gray, method="otsu", block_size=31, c=15):
 
 
 def apply_morphology(binary, kernel_size=3):
-    """Opening membuang bintik noise, closing menutup celah arsiran."""
+    #morfologi — OPEN membuang bintik noise kecil, CLOSE menutup celah arsiran
+    #            supaya tinta yang dimisahkan menjadi komponen yang utuh.
     kernel_size = int(kernel_size)
     if kernel_size <= 1:
         return binary.copy()
@@ -48,7 +54,8 @@ def apply_morphology(binary, kernel_size=3):
 
 
 def _prepared_binary(image, params):
-    """Biner + morfologi dengan parameter baca yang sama."""
+    #thresholding + #morfologi — Siapkan citra biner dengan parameter yang sama
+    #                            untuk lembar siswa maupun templat kosong.
     gray = (
         cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         if image.ndim == 3
@@ -83,7 +90,7 @@ def _cancellation_bands(binary, reference_binary, x, y, radius):
     roi = binary[sy0:sy1, sx0:sx1]
     ref = reference_binary[sy0:sy1, sx0:sx1]
 
-    # Toleransi kecil untuk selisih penyelarasan, tanpa menghapus coretan.
+    #pembatalan — Beri toleransi kecil pada selisih penyelarasan, tanpa menghapus coretan.
     dilate_size = max(3, int(round(radius * 0.18)) * 2 + 1)
     ref_mask = cv2.dilate(
         ref,
@@ -96,8 +103,8 @@ def _cancellation_bands(binary, reference_binary, x, y, radius):
 
     local_cx = cx - sx0
     local_cy = cy - sy0
-    # Hanya periksa tinta di luar cincin bulatan. Bagian dalam bulatan yang
-    # dihitamkan tidak boleh ikut membentuk komponen garis.
+    #pembatalan — Periksa hanya tinta di luar cincin bulatan. Bagian dalam yang
+    #             dihitamkan tidak boleh ikut membentuk komponen garis.
     annulus = np.zeros(roi.shape[:2], np.uint8)
     cv2.circle(annulus, (local_cx, local_cy), half, 255, -1)
     cv2.circle(
@@ -112,8 +119,8 @@ def _cancellation_bands(binary, reference_binary, x, y, radius):
         return []
 
     close_w = max(3, int(round(radius * 0.18)) * 2 + 1)
-    # Hanya menutup celah horizontal. Penutupan vertikal dapat menyatukan dua
-    # garis "=" menjadi satu komponen tinggi yang lalu ditolak.
+    #morfologi — Tutup celah horizontal saja. Penutupan vertikal dapat menyatukan
+    #            dua garis "=" menjadi satu komponen tinggi yang lalu ditolak.
     extra = cv2.morphologyEx(
         extra, cv2.MORPH_CLOSE, np.ones((1, close_w), np.uint8)
     )
@@ -124,8 +131,8 @@ def _cancellation_bands(binary, reference_binary, x, y, radius):
 
     count, _, stats, _ = cv2.connectedComponentsWithStats(horizontal, 8)
     min_width = max(3.0, 0.20 * radius)
-    # Dua garis "=" dapat menyatu menjadi satu komponen tinggi setelah
-    # thresholding + morfologi, jadi batas tinggi dibuat longgar.
+    #klasifikasi-pembatalan — Dua garis "=" dapat menyatu setelah thresholding
+    #                          + morfologi, jadi batas tinggi dibuat longgar.
     max_height = max(6.0, 1.70 * radius)
     min_area = max(4.0, 0.12 * radius)
     components = []
@@ -168,8 +175,8 @@ def _cancellation_bands(binary, reference_binary, x, y, radius):
         span = max(item["x"] + item["w"] for item in group) - min(
             item["x"] for item in group
         )
-        # Coretan "=" harus lebih lebar dari diameter bulatan agar potongan
-        # lingkaran tipis tidak salah dianggap pembatalan.
+        #pembatalan — Coretan "=" harus lebih lebar dari diameter bulatan agar
+        #             potongan lingkaran tipis tidak salah dianggap pembatalan.
         if span < 2.0 * radius:
             continue
         bands.append(float(span))
@@ -216,7 +223,8 @@ def detect_cancellations(
 
 
 def _bubble_ratio(binary, x, y, radius, inner_scale=1.0):
-    """Rasio tinta di dalam mask lingkaran memakai ``cv2.circle`` + ``countNonZero``."""
+    #pengukuran-tinta — Rasio tinta di dalam mask lingkaran dihitung memakai
+    #                   ``cv2.circle`` + ``countNonZero``.
     radius = max(2.0, float(radius) * inner_scale)
     half = int(np.ceil(radius)) + 1
     height, width = binary.shape[:2]
@@ -237,12 +245,12 @@ def _bubble_ratio(binary, x, y, radius, inner_scale=1.0):
 
 
 def measure_bubbles(binary, bubbles, inner_scale=1.0):
-    """Ukur rasio tinta tiap sel, lalu kurangi tinta cetak bawaan templat.
+    #pengukuran-tinta — Ukur rasio tinta tiap sel, lalu kurangi tinta cetak
+    #                   bawaan templat.
 
-    ``raw_ratio`` adalah ketebalan tinta hasil scan; ``ratio`` sudah dikoreksi
-    memakai ``blank_ratio`` dari lembar kosong supaya garis/huruf cetak tidak
-    terhitung sebagai jawaban.
-    """
+    #baseline — ``raw_ratio`` adalah ketebalan tinta hasil scan; ``ratio`` sudah
+    #           dikoreksi memakai ``blank_ratio`` dari lembar kosong supaya
+    #           garis/huruf cetak tidak terhitung sebagai jawaban.
     measurements = []
     for bubble in bubbles:
         raw, white = _bubble_ratio(
@@ -274,8 +282,8 @@ def measure_bubbles(binary, bubbles, inner_scale=1.0):
     return measurements
 
 
-# Gaya tanda yang diterima pada tiap mode instruksi. Mode "semua" sengaja
-# tidak masuk daftar: semua bentuk tanda tetap diterima seperti sebelumnya.
+#klasifikasi-bentuk — Gaya tanda yang diterima per mode instruksi. Mode "semua"
+#                     sengaja tidak masuk daftar agar tetap menerima semua bentuk.
 SHAPE_ACCEPT = {
     "silang": {"silang"},
     "bulat": {"lingkar"},
@@ -354,8 +362,9 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
     core = distance <= 0.45 * radius
     core_area = max(1, int(np.count_nonzero(core)))
     core_ratio = float(np.count_nonzero(extra[core])) / core_area
-    # Ukur kepenuhan bagian dalam terhadap templat tanpa dilasi agar huruf cetak
-    # di tengah tidak membuat lingkaran kosong ikut terbaca sebagai hitam penuh.
+    #klasifikasi-bentuk — Ukur kepenuhan bagian dalam terhadap templat tanpa
+    #                     dilasi agar huruf cetak di tengah tidak membuat
+    #                     lingkaran kosong ikut terbaca sebagai hitam penuh.
     inner_disk = distance <= 0.65 * radius
     inner_area = max(1, int(np.count_nonzero(inner_disk)))
     raw_inner = float(np.count_nonzero(roi[inner_disk])) / inner_area
@@ -382,8 +391,8 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
         if int(np.count_nonzero(arm_annulus & (extra > 0) & (sectors == sector))) >= 1
     )
 
-    # Bulatan hitam penuh memiliki cakram tinta pekat berjari-jari besar di bagian
-    # dalam, sedangkan lingkaran kosong dan silang hanya berupa garis tipis.
+    #klasifikasi-bentuk — Bulatan hitam penuh memiliki cakram tinta pekat,
+    #                     sedangkan lingkaran kosong dan silang hanya garis tipis.
     ink_dt = cv2.distanceTransform(roi, cv2.DIST_L2, 3)
     max_ink_radius = float(ink_dt[inner_disk].max()) if np.any(inner_disk) else 0.0
     solid_disk = max_ink_radius >= 0.53 * radius
@@ -431,14 +440,16 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
                 best = min(best, score)
         scores[shape] = best
 
-    # Setengah lingkaran bukan instruksi yang didukung, tapi dipakai sebagai
-    # pembanding agar tanda setengah isi tidak ikut diterima sebagai bulat.
+    #klasifikasi-bentuk — Setengah lingkaran bukan instruksi yang didukung, tapi
+    #                     dipakai sebagai pembanding agar tanda setengah isi
+    #                     tidak ikut diterima sebagai bulat.
     best = min(scores, key=scores.get)
     if best == "setengah":
         return "lain"
-    # Ciri X paling kuat ada pada tinta asli: empat sektor diagonal penuh,
-    # empat sektor samping nyaris kosong. Ini mengalahkan kemiripan chamfer,
-    # karena penghapusan templat sering membuat X tampak seperti bulatan penuh.
+    #klasifikasi-bentuk — Ciri X paling kuat ada pada tinta asli: empat sektor
+    #                     diagonal penuh dan empat sektor samping nyaris kosong.
+    #                     Ini mengalahkan kemiripan chamfer karena penghapusan
+    #                     templat sering membuat X tampak seperti bulatan penuh.
     if x_like:
         return "silang"
     if best == "silang" and (
@@ -448,14 +459,16 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
             and scores["lingkar"] <= scores["silang"] + 0.60
         )
     ):
-        # Lingkaran atau bulatan yang terpotong templat kadang lebih mirip X pada jarak chamfer.
+        #klasifikasi-bentuk — Lingkaran/bulatan yang terpotong templat kadang
+        #                     lebih mirip X pada jarak chamfer.
         fallback = [
             shape for shape in ("lingkar", "hitam") if scores[shape] < float("inf")
         ]
         if fallback:
             best = min(fallback, key=lambda shape: scores[shape])
-    # Pola setengah isi hampir selalu bersaing ketat dengan bulatan penuh pada
-    # jarak chamfer. Bulatan hitam asli jauh lebih cocok ke pola hitam.
+    #klasifikasi-bentuk — Pola setengah isi hampir selalu bersaing ketat dengan
+    #                     bulatan penuh pada jarak chamfer. Bulatan hitam asli
+    #                     jauh lebih cocok ke pola hitam.
     if (
         filled_center
         and best in ("hitam", "lingkar")
@@ -463,12 +476,14 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
     ):
         return "lain"
     if best == "lingkar" and filled_center and solid_disk:
-        # Chamfer melihat sisa tinta setelah templat dibuang, sehingga bulatan
-        # hitam yang tengahnya tertutup huruf cetak tampak seperti cincin.
+        #klasifikasi-bentuk — Chamfer melihat sisa tinta setelah templat dibuang,
+        #                     sehingga bulatan hitam yang tengahnya tertutup
+        #                     huruf cetak tampak seperti cincin.
         best = "hitam"
     if best == "hitam" and not filled_center:
-        # Bagian tengah bulatan hitam penuh tinta. Jika tidak ada cakram pekat,
-        # pilih antara silang atau lingkaran sesuai jarak chamfer terbaik.
+        #klasifikasi-bentuk — Bagian tengah bulatan hitam penuh tinta. Jika tidak
+        #                     ada cakram pekat, pilih silang atau lingkaran sesuai
+        #                     jarak chamfer terbaik.
         if scores["silang"] < scores["lingkar"] - 0.30 and not (
             diagonal_ratio < 0.50 and scores["lingkar"] <= scores["silang"] + 0.60
         ):
@@ -480,6 +495,8 @@ def _mark_shape_at(binary, reference_binary, x, y, radius, ink_ratio=None):
     return best
 
 
+#klasifikasi-bentuk — Cocokkan tinta tambahan dengan pola X, lingkaran, atau
+#                     bulatan hitam. Mode "semua" sengaja dilewati agar tetap permissive.
 def classify_mark_shapes(
     binary, reference_binary, measurements, mark_style="semua", fill_ratio=0.0
 ):
@@ -517,6 +534,8 @@ def classify_mark_shapes(
     return measurements
 
 
+#keputusan-jawaban — Kelompokkan opsi per soal, buang yang dicoret/bertanda salah,
+#                    lalu tentukan status kosong, ganda, atau terisi.
 def decide_answers(measurements, fill_ratio=0.40, mark_style="semua"):
     """Tentukan jawaban tiap soal berdasarkan opsi terisi dan coretan ``=``.
 
@@ -601,7 +620,7 @@ def decide_answers(measurements, fill_ratio=0.40, mark_style="semua"):
                 "shape_note": shape_note,
             }
         elif not remaining:
-            # Semua opsi yang terisi dicoret: soal dianggap tidak dijawab.
+            #keputusan-jawaban — Semua opsi terisi dicoret, sehingga soal dianggap kosong.
             decisions[question_no] = {
                 "status": "kosong",
                 "student_answer": "-",
@@ -630,6 +649,7 @@ def decide_answers(measurements, fill_ratio=0.40, mark_style="semua"):
     return decisions
 
 
+#penilaian — Bandingkan jawaban siswa dengan kunci dan hitung rekap nilai.
 def score_decisions(decisions, key_map, n_questions, mark_style="semua"):
     """Bandingkan jawaban siswa dengan kunci dan hitung rekap nilai.
 
@@ -734,6 +754,7 @@ def _scale(image):
     return max(0.55, image.shape[1] / 1131.0)
 
 
+#anotasi — Gambar kotak hasil pada lembar: hijau benar, merah salah, kuning kosong/ganda.
 def annotate_sheet(aligned, measurements, details, correct, wrong, empty, double, score):
     """Beri tanda hasil: hijau benar, merah salah, kuning kosong/ganda."""
     output = aligned.copy()
@@ -742,9 +763,9 @@ def annotate_sheet(aligned, measurements, details, correct, wrong, empty, double
     for item in measurements:
         by_question.setdefault(item["question_no"], {})[item["option_index"]] = item
 
-    # Nomor soal dicetak di sebelah kiri opsi pertama pada tiap blok. Posisi ini
-    # dipakai untuk meletakkan keterangan "TANDA SALAH" di samping nomor, bukan
-    # di atas pilihan supaya tidak menutupi coretan.
+    #anotasi — Nomor soal dicetak di sebelah kiri opsi pertama pada tiap blok.
+    #          Posisi ini dipakai untuk meletakkan "TANDA SALAH" di samping nomor,
+    #          bukan di atas pilihan supaya tidak menutupi coretan.
     first_x_by_question = {
         question_no: min(item["x"] for item in question_items.values())
         for question_no, question_items in by_question.items()
@@ -844,7 +865,7 @@ def annotate_sheet(aligned, measurements, details, correct, wrong, empty, double
                         thickness,
                         cv2.LINE_AA,
                     )
-            # Kunci jawaban cukup diberi kotak biru tanpa panah penunjuk.
+            #anotasi — Kunci jawaban cukup diberi kotak biru tanpa panah penunjuk.
             for item in items.values():
                 if item["option_label"] == detail["correct_answer"]:
                     center = (int(item["x"]), int(item["y"]))
@@ -880,7 +901,7 @@ def annotate_sheet(aligned, measurements, details, correct, wrong, empty, double
                         cv2.LINE_AA,
                     )
 
-        # Opsi yang dicoret dengan tanda "=" diberi penanda oranye.
+        #anotasi — Opsi yang dicoret dengan tanda "=" diberi penanda oranye.
         canceled_labels = set(detail.get("canceled_labels") or [])
         for item in items.values():
             if item["option_label"] not in canceled_labels:
@@ -906,7 +927,7 @@ def annotate_sheet(aligned, measurements, details, correct, wrong, empty, double
                 cv2.LINE_AA,
             )
 
-        # Jawaban ganda sejati diberi keterangan jelas di lembar.
+        #anotasi — Jawaban ganda sejati diberi keterangan jelas di lembar.
         if status == "ganda":
             candidates = detail.get("filled") or []
             if candidates:
@@ -968,6 +989,7 @@ def annotate_sheet(aligned, measurements, details, correct, wrong, empty, double
     return output
 
 
+#kualitas-citra — Varians Laplacian kecil menandakan foto buram, hasil baca bisa kurang akurat.
 def quality_warning(gray, threshold=45.0):
     """Peringatan ketajaman foto berdasarkan varians Laplacian."""
     score = blur_score(gray)
@@ -988,19 +1010,20 @@ def process_aligned_sheet(
     Urutan: thresholding -> morfologi -> pengukuran tinta per sel -> koreksi
     baseline -> klasifikasi bentuk -> keputusan jawaban -> penilaian -> anotasi.
     """
-    # [1] Thresholding: ubah ke grayscale lalu Otsu/adaptive di _prepared_binary.
+    #thresholding — Ubah citra ke grayscale, lalu Otsu/adaptive memisahkan tinta
+    #               dari kertas di _prepared_binary.
     gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
-    # [2] Morfologi: OPEN membuang noise, CLOSE menutup celah arsiran.
+    #morfologi — OPEN membuang noise kecil, CLOSE menutup celah pada arsiran.
     binary, morph, method_label = _prepared_binary(aligned, params)
-    # [3] Pengukuran tinta per sel memakai mask lingkaran (cv2.circle).
+    #pengukuran-tinta — Hitung rasio tinta tiap sel memakai mask lingkaran (cv2.circle).
     measurements = measure_bubbles(morph, bubbles)
-    # [4] Koreksi baseline: blank_ratio templat sudah dikurangi measure_bubbles;
-    #     gain menyesuaikan tanda tipis pada lembar berbasis huruf.
+    #baseline — blank_ratio templat sudah dikurangi measure_bubbles; gain
+    #           menyesuaikan tanda tipis pada lembar berbasis huruf.
     gain = float(params.get("mark_gain", 1.0) or 1.0)
     if gain != 1.0:
         for item in measurements:
             item["ratio"] = float(min(1.0, max(0.0, item["ratio"] * gain)))
-    # Tinta tambahan dibandingkan ke templat kosong untuk deteksi coretan '='.
+    #pembatalan — Tinta tambahan dibandingkan ke templat kosong untuk deteksi coretan '='.
     reference_binary = None
     if reference is not None:
         if reference.shape[:2] != aligned.shape[:2]:
@@ -1016,21 +1039,21 @@ def process_aligned_sheet(
         )
     mark_style = str(params.get("mark_style", "semua") or "semua")
     fill_ratio = float(params.get("fill_ratio", 0.40))
-    # [5] Klasifikasi bentuk tanda hanya dijalankan pada mode instruksi strict.
+    #klasifikasi-bentuk — Jalankan hanya pada mode instruksi strict; mode "semua" dilewati.
     if mark_style in SHAPE_ACCEPT:
         classify_mark_shapes(
             binary, reference_binary, measurements, mark_style, fill_ratio
         )
-    # [6] Keputusan tiap soal: terisi, kosong, ganda, atau bentuk tidak sesuai.
+    #keputusan-jawaban — Tentukan tiap soal: terisi, kosong, ganda, atau bentuk tidak sesuai.
     decisions = decide_answers(measurements, fill_ratio, mark_style)
     invalid_shape_count = sum(
         1 for decision in decisions.values() if decision.get("shape_note")
     )
-    # [7] Penilaian akhir: bandingkan jawaban siswa dengan kunci jawaban.
+    #penilaian — Bandingkan jawaban siswa dengan kunci jawaban dan hitung nilai akhir.
     scored = score_decisions(
         decisions, key_map, n_questions, params.get("mark_style", "semua")
     )
-    # [8] Anotasi citra + peringatan ketajaman foto (varians Laplacian).
+    #anotasi — Gambar hasil pada citra; #kualitas-citra — cek ketajaman via varians Laplacian.
     annotated = annotate_sheet(
         aligned,
         measurements,
@@ -1059,6 +1082,7 @@ def process_aligned_sheet(
     }
 
 
+#baseline — Hitung tinta cetak lembar kosong agar tidak dihitung sebagai jawaban siswa.
 def measure_blank_baseline(reference, bubbles, params):
     """Hitung rasio tinta bawaan (garis dan huruf) pada lembar kosong.
 
