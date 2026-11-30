@@ -225,6 +225,11 @@ h1, h2, h3, h4, h5, h6 {
   max-width: 760px;
 }
 
+/* Tombol aksi di kanan judul boleh turun ke bawah pada layar sempit. */
+.page-head > .d-flex {
+  flex-wrap: wrap;
+}
+
 .text-muted-sm {
   color: var(--muted);
   font-size: 0.88rem;
@@ -256,6 +261,12 @@ h1, h2, h3, h4, h5, h6 {
   border-bottom: 1px solid var(--line);
   font-weight: 600;
   padding: 1rem 1.25rem;
+}
+
+/* Judul dan keterangan panjang di header kartu tidak saling mendesak. */
+.card-header.d-flex {
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .card-body {
@@ -400,6 +411,11 @@ h1, h2, h3, h4, h5, h6 {
   font-size: 0.9rem;
 }
 
+/* Tabel lebar digeser horizontal di HP tanpa menggeser seluruh halaman. */
+.table-responsive {
+  -webkit-overflow-scrolling: touch;
+}
+
 .table > :not(caption) > * > * {
   padding: 0.85rem 0.75rem;
   border-bottom-color: var(--line);
@@ -542,6 +558,8 @@ h1, h2, h3, h4, h5, h6 {
 
 .modal-header {
   border-bottom-color: var(--line);
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .modal-footer {
@@ -1145,10 +1163,49 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem 0.6rem;
+  align-items: center;
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 0.6rem 0.75rem;
   background: #ffffff;
+}
+
+.file-info {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.file-fields {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.file-row > .btn {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+@media (min-width: 577px) {
+  .file-row {
+    grid-template-columns: minmax(8rem, 1fr) minmax(16rem, 1.7fr) auto;
+  }
+
+  .file-fields {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .file-row > .btn {
+    grid-column: 3;
+  }
 }
 
 .score-big {
@@ -1671,8 +1728,27 @@ h1, h2, h3, h4, h5, h6 {
     border-radius: 14px;
   }
 
+  .app-navbar .navbar-brand {
+    min-width: 0;
+  }
+
   .app-navbar .brand-name {
     font-size: 1.08rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 16px mencegah Safari/iOS meng-zoom otomatis saat field disentuh. */
+  .form-control,
+  .form-select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .btn-sm {
+    padding: 0.45rem 0.8rem;
+    font-size: 0.82rem;
   }
 
   .app-main {
